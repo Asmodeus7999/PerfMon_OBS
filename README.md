@@ -70,7 +70,7 @@ That's it. No RTSS. No standalone LibreHardwareMonitor. Everything is bundled.
 
 - [Node.js](https://nodejs.org/) (v18+)
 - [Rust](https://rustup.rs/) (stable toolchain, `x86_64-pc-windows-msvc`)
-- [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) — for the LHM sidecar
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) — for the LHM sidecar
 
 ### Run in Development Mode
 

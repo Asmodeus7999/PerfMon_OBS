@@ -7,7 +7,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { execSync } from 'node:child_process';
-import { existsSync, copyFileSync, mkdirSync } from 'node:fs';
+import { existsSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
 const rootDir   = resolve('.');
@@ -46,7 +46,20 @@ try {
 }
 
 // 2. Copy the published exe to where Tauri's debug/release binary lives
-const publishedExe = join(sidecarDir, 'bin', 'Release', 'net9.0-windows', 'win-x64', 'publish', 'lhm-sidecar.exe');
+let targetTfm = 'net10.0-windows';
+try {
+    const csprojContent = readFileSync(csproj, 'utf8');
+    const match = csprojContent.match(/<TargetFramework>(.*?)<\/TargetFramework>/);
+    if (match && match[1]) {
+        targetTfm = match[1].trim();
+    }
+} catch (e) {}
+
+const publishedExe = [
+    join(sidecarDir, 'bin', 'Release', targetTfm, 'win-x64', 'publish', 'lhm-sidecar.exe'),
+    join(sidecarDir, 'bin', 'Release', 'net10.0-windows', 'win-x64', 'publish', 'lhm-sidecar.exe'),
+    join(sidecarDir, 'bin', 'Release', 'net9.0-windows', 'win-x64', 'publish', 'lhm-sidecar.exe'),
+].find(p => existsSync(p)) || join(sidecarDir, 'bin', 'Release', targetTfm, 'win-x64', 'publish', 'lhm-sidecar.exe');
 
 if (!existsSync(publishedExe)) {
     console.error('[ERROR] Published sidecar not found at:', publishedExe);
