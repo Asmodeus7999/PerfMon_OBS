@@ -24,6 +24,8 @@ function findBySrcId(data, srcId, gpuIndex = null) {
 }
 
 export function initSensors() {
+    let lastErrorMessage = null;
+
     // ── Initial state: show loading while Rust backend starts polling ─────────
     dom.container.innerHTML = `
         <div class="loading">
@@ -32,6 +34,7 @@ export function initSensors() {
         </div>`;
 
     listen('sensor-update', (event) => {
+        lastErrorMessage = null;
         const payload = event.payload;
         const data    = payload.sensors ?? payload;
 
@@ -82,11 +85,16 @@ export function initSensors() {
     }).catch(err => console.error('Failed to listen to sensor-update:', err));
 
     listen('sensor-error', (event) => {
+        const msg = String(event.payload ?? 'Unknown sensor error');
+        if (lastErrorMessage === msg) return;
+        lastErrorMessage = msg;
         state.built = false;
         dom.container.innerHTML = `
             <div class="loading">
                 <div class="spinner"></div>
-                ${event.payload}
+                <span class="error-text"></span>
             </div>`;
+        const textEl = dom.container.querySelector('.error-text');
+        if (textEl) textEl.textContent = msg;
     }).catch(err => console.error('Failed to listen to sensor-error:', err));
 }

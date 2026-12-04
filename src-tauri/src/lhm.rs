@@ -20,8 +20,11 @@ use std::collections::HashMap;
 use std::io::BufRead;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use crate::{SensorEntry, GpuInfo};
+
+const SIDECAR_RETRY_COOLDOWN: Duration = Duration::from_secs(5);
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct LhmNode {
@@ -131,13 +134,28 @@ impl SidecarSource {
     }
 
     /// Drain the channel and keep only the most recent JSON line.
-    fn poll(&mut self) -> Option<&str> {
-        // Drain all available messages, keeping only the latest
-        while let Ok(line) = self.rx.try_recv() {
-            self.latest_line = Some(line);
+    fn poll(&mut self) -> PollStatus<'_> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(line) => self.latest_line = Some(line),
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.latest_line = None;
+                    return PollStatus::Disconnected;
+                }
+            }
         }
-        self.latest_line.as_deref()
+        match self.latest_line.as_deref() {
+            Some(line) => PollStatus::Line(line),
+            None => PollStatus::Empty,
+        }
     }
+}
+
+enum PollStatus<'a> {
+    Line(&'a str),
+    Empty,
+    Disconnected,
 }
 
 impl Drop for SidecarSource {
@@ -160,7 +178,7 @@ fn fetch_from_web_server() -> Option<LhmNode> {
 
 pub struct LhmReader {
     sidecar: Option<SidecarSource>,
-    sidecar_attempted: bool,
+    last_spawn_attempt: Option<Instant>,
 }
 
 unsafe impl Send for LhmReader {}
@@ -170,7 +188,7 @@ impl LhmReader {
     pub fn new() -> Self {
         Self {
             sidecar: None,
-            sidecar_attempted: false,
+            last_spawn_attempt: None,
         }
     }
 
@@ -189,16 +207,26 @@ impl LhmReader {
     }
 
     fn try_sidecar(&mut self) -> Option<LhmNode> {
-        // Attempt to spawn the sidecar once
-        if self.sidecar.is_none() && !self.sidecar_attempted {
-            self.sidecar_attempted = true;
+        // Spawn (or respawn after cooldown) if no sidecar is currently running
+        if self.sidecar.is_none()
+            && self
+                .last_spawn_attempt
+                .map_or(true, |t| t.elapsed() >= SIDECAR_RETRY_COOLDOWN)
+        {
+            self.last_spawn_attempt = Some(Instant::now());
             self.sidecar = SidecarSource::spawn();
         }
 
         let sidecar = self.sidecar.as_mut()?;
-        let line = sidecar.poll()?;
-
-        serde_json::from_str::<LhmNode>(line).ok()
+        match sidecar.poll() {
+            PollStatus::Line(line) => serde_json::from_str::<LhmNode>(line).ok(),
+            PollStatus::Empty => None,
+            PollStatus::Disconnected => {
+                println!("[LHM] Sidecar disconnected; will attempt restart.");
+                self.sidecar = None;
+                None
+            }
+        }
     }
 
     // ── Shared tree → sensor mapping (unchanged from original) ───────────────
@@ -236,21 +264,14 @@ impl LhmReader {
                 let mut gpu_idx = 0xFFFFFFFF;
                 if is_gpu {
                     let next_idx = gpu_id_map.len() as u32;
-                    let idx = *gpu_id_map.entry(hid.clone()).or_insert_with(|| {
-                        // Extract GPU index from /gpu-amd/0 or /gpu-nvidia/0 if numeric,
-                        // otherwise assign next available index (0, 1, ...) for integrated GPUs
-                        hid.split('/')
-                            .last()
-                            .and_then(|s| s.parse::<u32>().ok())
-                            .unwrap_or(next_idx)
-                    });
+                    let idx = *gpu_id_map.entry(hid.clone()).or_insert(next_idx);
 
                     gpu_idx = idx;
                     gpus.entry(idx).or_insert_with(|| GpuInfo {
                         index: idx as usize,
                         device: hw_name.clone(),
                         family: "Unknown".to_string(),
-                        vram_gb: crate::sysinfo::get_dedicated_vram_gb(idx as usize),
+                        vram_gb: crate::sysinfo::get_dedicated_vram_gb(idx as usize, &hw_name),
                     });
                 }
 

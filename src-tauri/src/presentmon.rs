@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -261,13 +262,52 @@ impl Tracker {
     }
 }
 
-pub struct PresentMonReader {
+const RETRY_COOLDOWN: Duration = Duration::from_secs(5);
+
+struct PresentMonProcess {
     child: Child,
     latest_data: Arc<Mutex<Option<FpsData>>>,
+    exited: Arc<AtomicBool>,
+}
+
+pub struct PresentMonReader {
+    process: Option<PresentMonProcess>,
+    last_spawn_attempt: Option<Instant>,
 }
 
 impl PresentMonReader {
-    pub fn new() -> Option<Self> {
+    pub fn new() -> Self {
+        Self {
+            process: PresentMonProcess::spawn(),
+            last_spawn_attempt: Some(Instant::now()),
+        }
+    }
+
+    pub fn get_fps_data(&mut self) -> Option<FpsData> {
+        if let Some(ref proc) = self.process {
+            if proc.exited.load(Ordering::Relaxed) {
+                println!("[PresentMon] Sidecar exited; will attempt restart.");
+                self.process = None;
+            }
+        }
+
+        if self.process.is_none()
+            && self
+                .last_spawn_attempt
+                .map_or(true, |t| t.elapsed() >= RETRY_COOLDOWN)
+        {
+            self.last_spawn_attempt = Some(Instant::now());
+            self.process = PresentMonProcess::spawn();
+        }
+
+        self.process
+            .as_ref()
+            .and_then(|p| p.latest_data.lock().ok().and_then(|lock| lock.clone()))
+    }
+}
+
+impl PresentMonProcess {
+    fn spawn() -> Option<Self> {
         let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
         let pm_path = exe_dir.join("PresentMon-x64.exe");
 
@@ -311,6 +351,8 @@ impl PresentMonReader {
         let stdout = child.stdout.take()?;
         let latest_data = Arc::new(Mutex::new(None));
         let thread_data = latest_data.clone();
+        let exited = Arc::new(AtomicBool::new(false));
+        let thread_exited = exited.clone();
 
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
@@ -319,6 +361,8 @@ impl PresentMonReader {
             // Read header and locate the columns we need
             if reader.read_line(&mut line).is_err() || line.is_empty() {
                 println!("[PresentMon] Failed to read CSV header.");
+                clear(&thread_data);
+                thread_exited.store(true, Ordering::Relaxed);
                 return;
             }
             let headers: Vec<&str> = line.trim().split(',').collect();
@@ -327,6 +371,8 @@ impl PresentMonReader {
                 (col("Application"), col("ProcessID"), col("MsBetweenPresents"))
             else {
                 println!("[PresentMon] Missing required CSV columns (Application/ProcessID/MsBetweenPresents).");
+                clear(&thread_data);
+                thread_exited.store(true, Ordering::Relaxed);
                 return;
             };
             let swap_idx = col("SwapChainAddress"); // optional
@@ -346,6 +392,8 @@ impl PresentMonReader {
                 line.clear();
                 if reader.read_line(&mut line).is_err() || line.is_empty() {
                     println!("[PresentMon] stdout closed.");
+                    clear(&thread_data);
+                    thread_exited.store(true, Ordering::Relaxed);
                     break;
                 }
 
@@ -398,15 +446,15 @@ impl PresentMonReader {
             }
         });
 
-        Some(Self { child, latest_data })
-    }
-
-    pub fn get_fps_data(&self) -> Option<FpsData> {
-        self.latest_data.lock().ok().and_then(|lock| lock.clone())
+        Some(Self {
+            child,
+            latest_data,
+            exited,
+        })
     }
 }
 
-impl Drop for PresentMonReader {
+impl Drop for PresentMonProcess {
     fn drop(&mut self) {
         let _ = self.child.kill();
     }

@@ -119,16 +119,44 @@ pub fn get_total_ram_gb() -> u32 {
 ///   HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-...}\000x
 ///   HardwareInformation.MemorySize  (REG_BINARY, 8-byte little-endian QWORD)
 ///
-/// This is more reliable than WMI AdapterRAM (uint32 overflow on >4 GB cards)
-/// or MAHM dwMemAmount (zero on AMD). Mirrors `_get_dedicated_vram_gb()` in Python.
-pub fn get_dedicated_vram_gb(adapter_index: usize) -> Option<f32> {
+/// Matches `DriverDesc` against `gpu_name` first (since Windows adapter subkey
+/// indices depend on driver install order and may not match LHM's index),
+/// falling back to `000{adapter_index}` if no `DriverDesc` matches.
+pub fn get_dedicated_vram_gb(adapter_index: usize, gpu_name: &str) -> Option<f32> {
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-    let path = format!(
-        r"SYSTEM\CurrentControlSet\Control\Class\{{4d36e968-e325-11ce-bfc1-08002be10318}}\{:04}",
-        adapter_index
-    );
-    let key = hklm.open_subkey(&path).ok()?;
+    let class_path = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let class_key = hklm.open_subkey(class_path).ok()?;
 
+    let target = gpu_name.trim().to_lowercase();
+    if !target.is_empty() {
+        for subkey_name in class_key.enum_keys().flatten() {
+            if subkey_name.len() != 4 || !subkey_name.chars().all(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            if let Ok(subkey) = class_key.open_subkey(&subkey_name) {
+                if let Ok(desc) = subkey.get_value::<String, _>("DriverDesc") {
+                    let desc_lower = desc.trim().to_lowercase();
+                    if !desc_lower.is_empty()
+                        && (desc_lower == target
+                            || target.contains(&desc_lower)
+                            || desc_lower.contains(&target))
+                    {
+                        if let Some(gb) = read_vram_from_key(&subkey) {
+                            return Some(gb);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback to positional subkey
+    let fallback = format!("{:04}", adapter_index);
+    let key = class_key.open_subkey(&fallback).ok()?;
+    read_vram_from_key(&key)
+}
+
+fn read_vram_from_key(key: &RegKey) -> Option<f32> {
     let mem_bytes: Option<u64> = if let Ok(raw_val) = key.get_raw_value("HardwareInformation.MemorySize") {
         let raw = &raw_val.bytes;
         if raw.len() >= 8 {

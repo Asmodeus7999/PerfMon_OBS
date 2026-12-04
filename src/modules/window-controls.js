@@ -3,12 +3,29 @@
  * and the one-time window-size/position restore on startup.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/window';
+import { LogicalSize, PhysicalPosition, availableMonitors } from '@tauri-apps/api/window';
 import { appWindow, state } from './state.js';
 import { calcBaseHeight, windowBaseHeight, applyViewportSize } from './window-size.js';
 
 function updateScaleUI(scale) {
     document.documentElement.style.setProperty('--app-scale', scale);
+}
+
+function isPositionVisible(x, y, winW, monitors) {
+    if (!monitors || monitors.length === 0) return x > -10000 && y > -10000;
+    const margin = 40;
+    return monitors.some((m) => {
+        const mx = m.position.x;
+        const my = m.position.y;
+        const mw = m.size.width;
+        const mh = m.size.height;
+        return (
+            x < mx + mw - margin &&
+            x + Math.max(winW, margin) > mx + margin &&
+            y < my + mh - margin &&
+            y + margin > my
+        );
+    });
 }
 
 export function initWindowControls() {
@@ -68,14 +85,17 @@ export function initWindowControls() {
             await appWindow.setSize(new LogicalSize(targetW, targetH));
             updateScaleUI(scale);
 
-            // Restore saved position
+            // Restore saved position (only if visible on a currently connected monitor)
             const savedX = localStorage.getItem('window-x');
             const savedY = localStorage.getItem('window-y');
             if (savedX !== null && savedY !== null) {
                 const x = parseInt(savedX, 10);
                 const y = parseInt(savedY, 10);
-                if (x > -10000 && y > -10000) {
-                    await appWindow.setPosition(new PhysicalPosition(x, y));
+                if (!Number.isNaN(x) && !Number.isNaN(y)) {
+                    const monitors = await availableMonitors().catch(() => []);
+                    if (isPositionVisible(x, y, targetW, monitors)) {
+                        await appWindow.setPosition(new PhysicalPosition(x, y));
+                    }
                 }
             }
         } catch (err) {

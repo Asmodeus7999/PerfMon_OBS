@@ -76,7 +76,7 @@ pub fn run() {
             // PresentMon FPS reading, and emits the result to the frontend.
             std::thread::spawn(move || {
                 let mut lhm = LhmReader::new();
-                let pm = presentmon::PresentMonReader::new();
+                let mut pm = presentmon::PresentMonReader::new();
                 let mut sys_info_cache: Option<sysinfo::SystemInfo> = None;
                 let mut error_count = 0;
                 let max_errors = 5;
@@ -95,7 +95,7 @@ pub fn run() {
                             }
 
                             if let Some(ref sys_info) = sys_info_cache {
-                                let fps = pm.as_ref().and_then(|p| p.get_fps_data());
+                                let fps = pm.get_fps_data();
                                 let payload = SensorPayload {
                                     sensors,
                                     system_info: sys_info.clone(),
