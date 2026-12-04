@@ -97,7 +97,29 @@ export function applyViewportSize() {
 export async function animateSize(toW, toH, scale) {
     const fromW = state.viewW, fromH = state.viewH;
     const token = ++state.sizeAnimToken;
-    const winSize = (w, h) => new LogicalSize(Math.round(w * scale), Math.round(h * scale));
+    const winSize = (w, h) => new LogicalSize(w, h);
+
+    let inFlight = false;
+    let inFlightPromise = null;
+    let pending = null;
+    let lastSentW = -1;
+    let lastSentH = -1;
+
+    const flushResize = () => {
+        if (inFlight || !pending || token !== state.sizeAnimToken) return;
+        const { lw, lh } = pending;
+        pending = null;
+        if (lw === lastSentW && lh === lastSentH) return;
+        lastSentW = lw;
+        lastSentH = lh;
+        inFlight = true;
+        inFlightPromise = appWindow.setSize(winSize(lw, lh))
+            .catch(() => {})
+            .finally(() => {
+                inFlight = false;
+                flushResize();
+            });
+    };
 
     state.sizeAnimUntil = performance.now() + SIZE_ANIM_MS + 300;
     if (fromW !== toW || fromH !== toH) {
@@ -110,14 +132,26 @@ export async function animateSize(toW, toH, scale) {
                 const w = fromW + (toW - fromW) * e;
                 const h = fromH + (toH - fromH) * e;
                 setViewSize(w, h);
-                appWindow.setSize(winSize(w, h)).catch(() => { });
+                const lw = Math.round(w * scale);
+                const lh = Math.round(h * scale);
+                if (lw !== lastSentW || lh !== lastSentH) {
+                    pending = { lw, lh };
+                    flushResize();
+                }
                 if (p < 1) requestAnimationFrame(step); else resolve();
             };
             requestAnimationFrame(step);
         });
     }
     if (token !== state.sizeAnimToken) return;
+    pending = null;
+    if (inFlightPromise) await inFlightPromise;
+    if (token !== state.sizeAnimToken) return;
     setViewSize(toW, toH);
-    await appWindow.setSize(winSize(toW, toH));
+    const finalW = Math.round(toW * scale);
+    const finalH = Math.round(toH * scale);
+    if (finalW !== lastSentW || finalH !== lastSentH) {
+        await appWindow.setSize(winSize(finalW, finalH));
+    }
     state.sizeAnimUntil = performance.now() + 300;   // ignore the trailing resize events
 }
