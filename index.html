@@ -30,6 +30,26 @@
         </select>
       </div>
       <div class="settings-divider"></div>
+      <div class="settings-title">GPU</div>
+      <div class="settings-row">
+        <select id="gpu-select" class="settings-select" aria-label="GPU">
+          <option value="0">GPU 0 (Auto)</option>
+        </select>
+      </div>
+      <div class="settings-divider"></div>
+      <div class="settings-title">Ignored Apps (FPS)</div>
+      <div class="settings-row">
+        <input type="text" id="ignored-apps-input" class="settings-input"
+          placeholder="e.g. launcher.exe, helper.exe"
+          title="Comma-separated .exe names to exclude from FPS detection"
+          aria-label="Ignored Apps" />
+      </div>
+      <div class="settings-row settings-fps-source" id="fps-source-row">
+        <span class="fps-source-label" id="fps-source-name">No active FPS source</span>
+        <button id="btn-ignore-active-fps" class="fps-ignore-btn hidden" type="button"
+          title="Exclude this process from FPS detection">Ignore</button>
+      </div>
+      <div class="settings-divider"></div>
       <div class="settings-title">Background opacity</div>
       <div class="settings-row settings-slider-row">
         <input type="range" id="bg-opacity" class="settings-slider" min="0" max="100" step="5" value="85"

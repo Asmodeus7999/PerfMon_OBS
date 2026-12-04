@@ -7,11 +7,11 @@
 // FPS only as a capped tiebreak, with hysteresis so the lock never flaps.
 // ─────────────────────────────────────────────────────────────────────────────
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -24,38 +24,51 @@ use serde::Serialize;
 pub struct FpsData {
     pub fps: f32,
     pub frame_time_ms: f32,
+    pub app_name: String,
 }
 
 /// Known non-game processes (lowercase). Matched against PresentMon's `Application` column.
 const IGNORED_APPS: &[&str] = &[
-    // Windows shell / system
+    // Windows shell / system / UWP hosts
     "dwm.exe", "explorer.exe", "searchapp.exe", "searchhost.exe",
     "startmenuexperiencehost.exe", "shellexperiencehost.exe",
     "taskmgr.exe", "applicationframehost.exe", "systemsettings.exe",
     "windowsterminal.exe", "textinputhost.exe", "lockapp.exe",
     "video.ui.exe", "widgets.exe", "gamebar.exe",
     "gamebarpresencewriter.exe", "gamebarftserver.exe",
-    "csrss.exe", "conhost.exe", "cmd.exe", "powershell.exe",
+    "csrss.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+    "snippingtool.exe", "screenclippinghost.exe", "phoneexperiencehost.exe",
+    "yourphone.exe", "copilot.exe", "onedrive.exe", "runtimebroker.exe",
+    "dllhost.exe", "sihost.exe", "ctfmon.exe", "winstore.app.exe",
+    "notepad.exe", "calculatorapp.exe", "mspaint.exe", "photos.exe",
+    "microsoft.photos.exe",
     // Browsers
     "msedgewebview2.exe", "msedge.exe", "chrome.exe", "firefox.exe",
     "opera.exe", "brave.exe", "vivaldi.exe", "arc.exe", "zen.exe",
-    // Chat / media / Electron apps that render continuously
+    // Chat / media / IDE / Electron apps that render continuously
     "discord.exe", "spotify.exe", "slack.exe", "teams.exe", "ms-teams.exe",
-    "code.exe", "vlc.exe", "mpv.exe", "potplayermini64.exe", "mpc-hc64.exe",
+    "msteams.exe", "telegram.exe", "whatsapp.exe", "whatsapp.root.exe",
+    "zoom.exe", "notion.exe", "obsidian.exe", "code.exe",
+    "vlc.exe", "mpv.exe", "potplayermini64.exe", "mpc-hc64.exe",
     // Game launchers and helpers (not actual games)
     "hyphelper.exe", "launcher.exe", "crashhandler.exe",
-    "epicgameslauncher.exe", "steamwebhelper.exe", "steam.exe",
+    "epicgameslauncher.exe", "epicwebhelper.exe", "steamwebhelper.exe", "steam.exe",
     "eadesktop.exe", "eabackgroundservice.exe", "ubisoftconnect.exe",
-    "galaxyclient.exe", "riotclientservices.exe", "battle.net.exe",
-    "xboxpcapp.exe", "overwolf.exe",
+    "galaxyclient.exe", "goggalaxy.exe", "riotclientservices.exe",
+    "riotclientux.exe", "riotclientuxrender.exe", "battle.net.exe",
+    "xboxpcapp.exe", "overwolf.exe", "playnite.desktopapp.exe",
+    "playnite.fullscreenapp.exe",
     // Streaming / capture, and this app
-    "obs64.exe", "obs32.exe", "streamlabs desktop.exe", "perfmon-obs.exe",
-    // Wallpapers and widgets (present every frame)
-    "wallpaper32.exe", "wallpaper64.exe", "rainmeter.exe",
+    "obs64.exe", "obs32.exe", "obs-browser-page.exe",
+    "streamlabs desktop.exe", "perfmon-obs.exe",
+    // Wallpapers, docks, and widgets (present every frame)
+    "wallpaper32.exe", "wallpaper64.exe", "rainmeter.exe", "translucenttb.exe",
     // Monitoring and tuning tools
     "msiafterburner.exe", "rtss.exe", "hwinfo64.exe", "librehardwaremonitor.exe",
-    // Vendor control panels
-    "icue.exe", "lghub.exe", "nvidia app.exe", "nvidia share.exe", "radeonsoftware.exe",
+    // Vendor control panels & overlays
+    "icue.exe", "lghub.exe", "nvidia app.exe", "nvidia share.exe",
+    "nvidia overlay.exe", "nvcontainer.exe", "radeonsoftware.exe",
+    "amdow.exe", "amdrsserv.exe",
 ];
 
 const WINDOW: Duration = Duration::from_millis(500);
@@ -65,6 +78,31 @@ const MIN_FPS: f32 = 10.0; // slower than this never wins a lock
 const FOREGROUND_BONUS: i32 = 100;
 const LOCK_BONUS: i32 = 5; // stickiness: stops near-ties from flip-flopping
 const SWITCH_WINDOWS: u8 = 2; // challenger must win this many windows in a row
+
+static USER_IGNORED_APPS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+static USER_IGNORED_VERSION: AtomicU64 = AtomicU64::new(0);
+
+fn user_ignored_store() -> &'static Mutex<HashSet<String>> {
+    USER_IGNORED_APPS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn is_ignored_app(name: &str, user_ignored: &HashSet<String>) -> bool {
+    IGNORED_APPS.contains(&name)
+        || name.contains("antigravity")
+        || user_ignored.contains(name)
+}
+
+pub fn set_user_ignored_apps(apps: Vec<String>) {
+    let set: HashSet<String> = apps
+        .into_iter()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if let Ok(mut guard) = user_ignored_store().lock() {
+        *guard = set;
+    }
+    USER_IGNORED_VERSION.fetch_add(1, Ordering::Relaxed);
+}
 
 /// One swap chain of one process. Keying on the pair (not the exe name) keeps
 /// frames from different swap chains of the same process from being averaged together.
@@ -120,11 +158,12 @@ fn foreground_pid(last: &mut u32) -> u32 {
     *last
 }
 
-fn publish(data: &Mutex<Option<FpsData>>, fps: f32, avg_dt: f32) {
+fn publish(data: &Mutex<Option<FpsData>>, fps: f32, avg_dt: f32, app_name: &str) {
     if let Ok(mut lock) = data.lock() {
         *lock = Some(FpsData {
             fps: (fps * 10.0).round() / 10.0,
             frame_time_ms: (avg_dt * 100.0).round() / 100.0,
+            app_name: app_name.to_string(),
         });
     }
 }
@@ -208,14 +247,15 @@ impl Tracker {
         match (self.locked, best) {
             // Nothing locked yet: take the best candidate.
             (None, Some((key, _, fps, dt))) => {
-                println!("[PresentMon] Locked: {} pid={} ({:.0} FPS)", name_of(known, &key), key.pid, fps);
-                publish(out, fps, dt);
+                let app = name_of(known, &key);
+                println!("[PresentMon] Locked: {} pid={} ({:.0} FPS)", app, key.pid, fps);
+                publish(out, fps, dt, app);
                 self.set_lock(key);
             }
 
             // The locked key is also the best: keep reporting it.
             (Some(cur), Some((key, _, fps, dt))) if cur == key => {
-                publish(out, fps, dt);
+                publish(out, fps, dt, name_of(known, &key));
                 self.set_lock(key);
             }
 
@@ -223,7 +263,7 @@ impl Tracker {
             // and switch only after the challenger wins several windows in a row.
             (Some(cur), Some((key, _, fps, dt))) => {
                 if let Some((lfps, ldt)) = locked_stats {
-                    publish(out, lfps, ldt);
+                    publish(out, lfps, ldt, name_of(known, &cur));
                     self.locked_since = Some(Instant::now());
                 }
                 if self.challenger == Some(key) {
@@ -233,11 +273,12 @@ impl Tracker {
                     self.challenger_wins = 1;
                 }
                 if self.challenger_wins >= SWITCH_WINDOWS {
+                    let app = name_of(known, &key);
                     println!(
                         "[PresentMon] Switched: {} -> {} pid={} ({:.0} FPS)",
-                        name_of(known, &cur), name_of(known, &key), key.pid, fps
+                        name_of(known, &cur), app, key.pid, fps
                     );
-                    publish(out, fps, dt);
+                    publish(out, fps, dt, app);
                     self.set_lock(key);
                 }
             }
@@ -248,7 +289,7 @@ impl Tracker {
                 self.challenger_wins = 0;
                 if let Some((lfps, ldt)) = locked_stats {
                     // below MIN_FPS but still presenting: keep reporting it
-                    publish(out, lfps, ldt);
+                    publish(out, lfps, ldt, name_of(known, &cur));
                     self.locked_since = Some(Instant::now());
                 } else if self.locked_since.map_or(true, |t| t.elapsed() >= IDLE_UNLOCK) {
                     println!("[PresentMon] Unlocked: {}", name_of(known, &cur));
@@ -387,8 +428,33 @@ impl PresentMonProcess {
             let mut tracker = Tracker::default();
             let mut last_update = Instant::now();
             let mut last_fg: u32 = 0;
+            let mut ignored_ver = USER_IGNORED_VERSION.load(Ordering::Relaxed);
+            let mut user_ignored = user_ignored_store()
+                .lock()
+                .map(|g| g.clone())
+                .unwrap_or_default();
 
             loop {
+                let cur_ver = USER_IGNORED_VERSION.load(Ordering::Relaxed);
+                if cur_ver != ignored_ver {
+                    ignored_ver = cur_ver;
+                    if let Ok(guard) = user_ignored_store().lock() {
+                        user_ignored = guard.clone();
+                    }
+                    for meta in known.values_mut() {
+                        meta.ignored = is_ignored_app(&meta.name, &user_ignored);
+                    }
+                    if let Some(locked_key) = tracker.locked {
+                        if known.get(&locked_key).is_some_and(|m| m.ignored) {
+                            tracker.locked = None;
+                            tracker.challenger = None;
+                            tracker.challenger_wins = 0;
+                            frames.remove(&locked_key);
+                            clear(&thread_data);
+                        }
+                    }
+                }
+
                 line.clear();
                 if reader.read_line(&mut line).is_err() || line.is_empty() {
                     println!("[PresentMon] stdout closed.");
@@ -419,7 +485,7 @@ impl PresentMonProcess {
                         let key = Key { pid, swap: swap.unwrap_or(0) };
                         let meta = known.entry(key).or_insert_with(|| {
                             let name = app.to_lowercase();
-                            let ignored = IGNORED_APPS.contains(&name.as_str());
+                            let ignored = is_ignored_app(&name, &user_ignored);
                             Meta { name, ignored }
                         });
                         if !meta.ignored {
@@ -530,5 +596,14 @@ mod tests {
         tracker.evaluate(&frames, &known, 10, false, &out);
         assert_eq!(tracker.locked, None);
         assert!(out.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn matches_built_in_and_user_ignored_apps() {
+        let mut user = HashSet::new();
+        user.insert("customhelper.exe".to_string());
+        assert!(is_ignored_app("dwm.exe", &user));
+        assert!(is_ignored_app("customhelper.exe", &user));
+        assert!(!is_ignored_app("game.exe", &user));
     }
 }

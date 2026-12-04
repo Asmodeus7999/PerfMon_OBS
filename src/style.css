@@ -239,6 +239,67 @@ body.clickthrough-bypassed .osd-root {
     margin: 6px 0;
 }
 
+.settings-input {
+    width: 100%;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 6px;
+    color: rgba(255, 255, 255, 0.85);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 7px;
+    outline: none;
+    transition: border-color 0.15s;
+}
+
+.settings-input::placeholder {
+    color: rgba(255, 255, 255, 0.3);
+}
+
+.settings-input:focus {
+    border-color: rgba(0, 229, 255, 0.55);
+}
+
+.settings-fps-source {
+    margin-top: 6px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.fps-source-label {
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.45);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fps-ignore-btn {
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.8);
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.fps-ignore-btn:hover {
+    background: rgba(255, 82, 82, 0.25);
+    border-color: rgba(255, 82, 82, 0.5);
+    color: #fff;
+}
+
+.fps-ignore-btn.hidden {
+    display: none;
+}
+
 
 
 /* ── OSD container: wraps all stat cards ────────────────────────────────── */

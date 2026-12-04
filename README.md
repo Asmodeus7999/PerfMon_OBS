@@ -58,7 +58,7 @@ That's it. No RTSS. No standalone LibreHardwareMonitor. Everything is bundled.
 
 ## Usage
 
-- **Settings (`⚙`):** Toggle which metrics show (CPU, GPU, RAM, FPS), change the theme, and control window behavior.
+- **Settings (`⚙`):** Toggle which metrics show (CPU, GPU, RAM, FPS), change the theme, select which GPU to monitor, exclude extra `.exe` processes from FPS detection (with a 1-click **Ignore** button for the active source), and control window behavior.
 - **Always on Top:** Keeps the overlay above all other windows including fullscreen games (windowed/borderless).
 - **Click Through:** Passes all mouse input through to the game. Hold **Right Alt** to temporarily interact with the overlay without disabling click-through.
 

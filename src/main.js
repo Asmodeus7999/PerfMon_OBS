@@ -19,6 +19,7 @@ import { initBackgroundOpacity } from './modules/background-opacity.js';
 import { initClickThrough } from './modules/click-through.js';
 import { initSettingsPanel } from './modules/settings-panel.js';
 import { initWindowControls } from './modules/window-controls.js';
+import { initIgnoredApps } from './modules/ignored-apps.js';
 
 initSensors();
 initThemeSelect();
@@ -26,6 +27,7 @@ initBackgroundOpacity();
 initClickThrough();
 initSettingsPanel();
 initWindowControls();
+initIgnoredApps();
 
 // Disable right-click context menu (prevents browser default menu in WebView)
 document.addEventListener('contextmenu', e => e.preventDefault());

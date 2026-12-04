@@ -14,6 +14,7 @@ import {
     buildSkeleton, setStat, setFpsStat, getThemeClass, applyTheme,
     shortCpuName, shortGpuName, setSubtitleIfChanged,
 } from './skeleton.js';
+import { updateActiveFpsSource } from './ignored-apps.js';
 
 function findBySrcId(data, srcId, gpuIndex = null) {
     return data.find(e => {
@@ -25,26 +26,45 @@ function findBySrcId(data, srcId, gpuIndex = null) {
 
 export function initSensors() {
     let lastErrorMessage = null;
+    let lastPayload = null;
+    let lastGpuListKey = '';
 
-    // ── Initial state: show loading while Rust backend starts polling ─────────
-    dom.container.innerHTML = `
-        <div class="loading">
-            <div class="spinner"></div>
-            Waiting for sensor data...
-        </div>`;
+    function syncGpuSelector(gpus) {
+        const key = gpus.map(g => `${g.index}:${g.device}`).join('|');
+        if (dom.gpuSelect && key !== lastGpuListKey) {
+            lastGpuListKey = key;
+            dom.gpuSelect.innerHTML = '';
+            if (gpus.length === 0) {
+                const opt = document.createElement('option');
+                opt.value = '0';
+                opt.textContent = 'GPU 0 (Auto)';
+                dom.gpuSelect.appendChild(opt);
+            } else {
+                for (const g of gpus) {
+                    const opt = document.createElement('option');
+                    opt.value = String(g.index);
+                    opt.textContent = `${g.index}: ${g.device}`;
+                    dom.gpuSelect.appendChild(opt);
+                }
+            }
+        }
 
-    listen('sensor-update', (event) => {
-        lastErrorMessage = null;
-        const payload = event.payload;
-        const data    = payload.sensors ?? payload;
+        const activeGpu = gpus.some(g => g.index === state.selectedGpuIndex)
+            ? state.selectedGpuIndex
+            : (gpus[0]?.index ?? 0);
+        if (dom.gpuSelect) dom.gpuSelect.value = String(activeGpu);
+        return activeGpu;
+    }
+
+    function renderPayload(payload) {
+        const data = payload.sensors ?? payload;
 
         if (!state.built) buildSkeleton();
 
-        const GPU = 0;
-
-        // System info
         const sysInfo  = payload.system_info ?? {};
-        const gpuEntry = (sysInfo.gpus ?? [])[GPU] ?? {};
+        const gpus     = sysInfo.gpus ?? [];
+        const GPU      = syncGpuSelector(gpus);
+        const gpuEntry = gpus.find(g => g.index === GPU) ?? gpus[0] ?? {};
 
         const cpuLabel  = sysInfo.cpu_name ?? 'CPU';
         const gpuLabel  = gpuEntry.device  ?? 'GPU';
@@ -81,7 +101,29 @@ export function initSensors() {
 
         setFpsStat('fps',   fpsVal,   0);
         setFpsStat('ftime', ftimeVal, state.currentTheme === 'classic' ? 1 : 2);
+        updateActiveFpsSource(payload.fps?.app_name);
+    }
 
+    if (dom.gpuSelect) {
+        dom.gpuSelect.addEventListener('change', () => {
+            const idx = parseInt(dom.gpuSelect.value, 10);
+            state.selectedGpuIndex = Number.isNaN(idx) || idx < 0 ? 0 : idx;
+            localStorage.setItem('gpu-index', String(state.selectedGpuIndex));
+            if (lastPayload) renderPayload(lastPayload);
+        });
+    }
+
+    // ── Initial state: show loading while Rust backend starts polling ─────────
+    dom.container.innerHTML = `
+        <div class="loading">
+            <div class="spinner"></div>
+            Waiting for sensor data...
+        </div>`;
+
+    listen('sensor-update', (event) => {
+        lastErrorMessage = null;
+        lastPayload = event.payload;
+        renderPayload(lastPayload);
     }).catch(err => console.error('Failed to listen to sensor-update:', err));
 
     listen('sensor-error', (event) => {

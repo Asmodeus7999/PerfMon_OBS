@@ -15,6 +15,10 @@ export const dom = {
     settingsPanel:       document.getElementById('settings-panel'),
     settingsBtn:         document.getElementById('settings-btn'),
     themeSelect:         document.getElementById('theme-select'),
+    gpuSelect:           document.getElementById('gpu-select'),
+    ignoredAppsInput:    document.getElementById('ignored-apps-input'),
+    fpsSourceName:       document.getElementById('fps-source-name'),
+    btnIgnoreActiveFps:  document.getElementById('btn-ignore-active-fps'),
     showCpu:             document.getElementById('show-cpu'),
     showGpu:             document.getElementById('show-gpu'),
     showRam:             document.getElementById('show-ram'),
@@ -57,6 +61,8 @@ export const SRC = {
 let initialTheme = localStorage.getItem('theme');
 if (!THEMES[initialTheme]) initialTheme = 'default';
 
+const savedGpu = parseInt(localStorage.getItem('gpu-index') || '0', 10);
+
 export const state = {
     // Skeleton (built by modules/skeleton.js)
     built: false,
@@ -64,6 +70,7 @@ export const state = {
 
     // Theme + sizing
     currentTheme: initialTheme,
+    selectedGpuIndex: Number.isNaN(savedGpu) || savedGpu < 0 ? 0 : savedGpu,
     BASE_WIDTH: THEMES[initialTheme].width,
     currentBaseHeight: 490,
 

@@ -33,6 +33,11 @@ fn set_base_size(width: u32, height: u32) {
     BASE_HEIGHT.store(height, Ordering::Relaxed);
 }
 
+#[tauri::command]
+fn set_ignored_apps(apps: Vec<String>) {
+    presentmon::set_user_ignored_apps(apps);
+}
+
 // ── Payload types (JSON-serialised and sent to the frontend) ──────────────────
 
 /// One sensor reading. Part of the payload emitted on the "sensor-update" event;
@@ -248,7 +253,11 @@ pub fn run() {
                 std::process::exit(0);
             }
         })
-        .invoke_handler(tauri::generate_handler![set_clickthrough_active, set_base_size])
+        .invoke_handler(tauri::generate_handler![
+            set_clickthrough_active,
+            set_base_size,
+            set_ignored_apps
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
