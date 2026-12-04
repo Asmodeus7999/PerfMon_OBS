@@ -373,3 +373,112 @@ impl LhmReader {
         Some((entries, gpu_infos))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sensor(text: &str, value: &str, type_name: &str) -> LhmNode {
+        LhmNode {
+            text: text.to_string(),
+            value: value.to_string(),
+            type_name: Some(type_name.to_string()),
+            hardware_id: None,
+            children: Vec::new(),
+        }
+    }
+
+    fn group(text: &str, children: Vec<LhmNode>) -> LhmNode {
+        LhmNode {
+            text: text.to_string(),
+            value: String::new(),
+            type_name: None,
+            hardware_id: None,
+            children,
+        }
+    }
+
+    fn hw(text: &str, id: &str, children: Vec<LhmNode>) -> LhmNode {
+        LhmNode {
+            text: text.to_string(),
+            value: String::new(),
+            type_name: None,
+            hardware_id: Some(id.to_string()),
+            children,
+        }
+    }
+
+    #[test]
+    fn multi_gpu_ids_do_not_collide() {
+        let root = group(
+            "Sensor",
+            vec![
+                hw(
+                    "AMD Radeon(TM) Graphics",
+                    "/gpu-amd/0",
+                    vec![group("Load", vec![sensor("GPU Core", "12.0 %", "Load")])],
+                ),
+                hw(
+                    "NVIDIA GeForce RTX 4070",
+                    "/gpu-nvidia/0",
+                    vec![group("Load", vec![sensor("GPU Core", "95.0 %", "Load")])],
+                ),
+            ],
+        );
+
+        let (entries, gpus) = LhmReader::parse_tree(root).unwrap();
+        assert_eq!(gpus.len(), 2);
+        assert_eq!(gpus[0].index, 0);
+        assert_eq!(gpus[0].device, "AMD Radeon(TM) Graphics");
+        assert_eq!(gpus[1].index, 1);
+        assert_eq!(gpus[1].device, "NVIDIA GeForce RTX 4070");
+        assert_eq!(entries[0].gpu, 0);
+        assert_eq!(entries[1].gpu, 1);
+    }
+
+    #[test]
+    fn parses_locale_commas_gb_to_mb_and_cpu_clock_avg() {
+        let root = group(
+            "Sensor",
+            vec![
+                hw(
+                    "Intel Core i7",
+                    "/intelcpu/0",
+                    vec![
+                        group("Temperature", vec![sensor("CPU Package", "62,5 °C", "Temperature")]),
+                        group(
+                            "Clock",
+                            vec![
+                                sensor("CPU Core #1", "4000,0 MHz", "Clock"),
+                                sensor("CPU Core #2", "4200,0 MHz", "Clock"),
+                            ],
+                        ),
+                    ],
+                ),
+                hw(
+                    "Generic Memory",
+                    "/ram",
+                    vec![group("Data", vec![sensor("Memory Used", "8.0 GB", "Data")])],
+                ),
+                hw(
+                    "Missing",
+                    "/gpu-nvidia/0",
+                    vec![group("Temperature", vec![sensor("GPU Core", "- -", "Temperature")])],
+                ),
+            ],
+        );
+
+        let (entries, _) = LhmReader::parse_tree(root).unwrap();
+        let cpu_temp = entries.iter().find(|e| e.src_id == 0x80).unwrap();
+        assert_eq!(cpu_temp.value, Some(62.5));
+
+        let cpu_clk = entries.iter().find(|e| e.src_id == 0xA0).unwrap();
+        assert_eq!(cpu_clk.value, Some(4100.0));
+
+        let ram = entries.iter().find(|e| e.src_id == 0x91).unwrap();
+        assert_eq!(ram.units, "MB");
+        assert_eq!(ram.value, Some(8192.0));
+
+        assert!(entries.iter().all(|e| e.src_id != 0x00));
+    }
+}

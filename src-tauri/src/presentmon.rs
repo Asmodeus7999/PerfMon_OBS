@@ -419,7 +419,7 @@ impl PresentMonProcess {
                         let key = Key { pid, swap: swap.unwrap_or(0) };
                         let meta = known.entry(key).or_insert_with(|| {
                             let name = app.to_lowercase();
-                            let ignored = IGNORED_APPS.contains(&name.as_str()) || name.contains("antigravity");
+                            let ignored = IGNORED_APPS.contains(&name.as_str());
                             Meta { name, ignored }
                         });
                         if !meta.ignored {
@@ -457,5 +457,78 @@ impl PresentMonProcess {
 impl Drop for PresentMonProcess {
     fn drop(&mut self) {
         let _ = self.child.kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta(name: &str) -> Meta {
+        Meta {
+            name: name.to_string(),
+            ignored: false,
+        }
+    }
+
+    fn acc(fps: f32, frames: u32) -> Acc {
+        Acc {
+            sum_ms: (1000.0 / fps) * frames as f32,
+            frames,
+        }
+    }
+
+    #[test]
+    fn locks_foreground_and_requires_hysteresis_to_switch() {
+        let mut tracker = Tracker::default();
+        let out = Mutex::new(None);
+
+        let game_a = Key { pid: 100, swap: 1 };
+        let game_b = Key { pid: 200, swap: 2 };
+
+        let mut known = HashMap::new();
+        known.insert(game_a, meta("game_a.exe"));
+        known.insert(game_b, meta("game_b.exe"));
+
+        let mut frames = HashMap::new();
+        frames.insert(game_a, acc(60.0, 10));
+        frames.insert(game_b, acc(120.0, 10));
+
+        // Window 1: game_a is foreground -> locks onto game_a despite lower FPS
+        tracker.evaluate(&frames, &known, 100, false, &out);
+        assert_eq!(tracker.locked, Some(game_a));
+        assert_eq!(out.lock().unwrap().as_ref().unwrap().fps, 60.0);
+
+        // Window 2: game_b becomes foreground (1st challenger win) -> stays on game_a
+        tracker.evaluate(&frames, &known, 200, false, &out);
+        assert_eq!(tracker.locked, Some(game_a));
+        assert_eq!(tracker.challenger, Some(game_b));
+        assert_eq!(tracker.challenger_wins, 1);
+
+        // Window 3: game_b wins 2nd consecutive window -> switches to game_b
+        tracker.evaluate(&frames, &known, 200, false, &out);
+        assert_eq!(tracker.locked, Some(game_b));
+        assert_eq!(out.lock().unwrap().as_ref().unwrap().fps, 120.0);
+    }
+
+    #[test]
+    fn ignores_below_min_fps_and_few_frames() {
+        let mut tracker = Tracker::default();
+        let out = Mutex::new(None);
+
+        let slow = Key { pid: 10, swap: 1 };
+        let brief = Key { pid: 20, swap: 2 };
+
+        let mut known = HashMap::new();
+        known.insert(slow, meta("slow.exe"));
+        known.insert(brief, meta("brief.exe"));
+
+        let mut frames = HashMap::new();
+        frames.insert(slow, acc(5.0, 10));  // < MIN_FPS (10.0)
+        frames.insert(brief, acc(60.0, 2)); // < MIN_FRAMES (3)
+
+        tracker.evaluate(&frames, &known, 10, false, &out);
+        assert_eq!(tracker.locked, None);
+        assert!(out.lock().unwrap().is_none());
     }
 }

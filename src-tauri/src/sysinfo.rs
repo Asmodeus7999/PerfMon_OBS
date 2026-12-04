@@ -185,3 +185,20 @@ fn read_vram_from_key(key: &RegKey) -> Option<f32> {
     let gb = bytes as f64 / (1024_f64.powi(3));
     Some(((gb * 10.0).round() / 10.0) as f32)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::clean_cpu_name;
+
+    #[test]
+    fn strips_trademarks_clock_and_extra_spaces() {
+        assert_eq!(
+            clean_cpu_name("Intel(R) Core(TM) i9-13900K CPU @ 3.00GHz".to_string()),
+            "Intel Core i9-13900K"
+        );
+        assert_eq!(
+            clean_cpu_name("AMD Ryzen 7 7800X3D 8-Core Processor   ".to_string()),
+            "AMD Ryzen 7 7800X3D 8-Core Processor"
+        );
+    }
+}
