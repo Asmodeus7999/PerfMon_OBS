@@ -102,6 +102,11 @@ public static class Program
 
         var visitor = new UpdateVisitor();
 
+        foreach (var hw in computer.Hardware)
+        {
+            Console.Error.WriteLine($"[lhm-sidecar] Detected: {hw.Name} ({hw.HardwareType}) - {hw.Sensors.Length} sensors");
+        }
+
         Console.Error.WriteLine("[lhm-sidecar] Sensor polling started.");
 
         // Main polling loop — runs until parent process closes our stdin/stdout

@@ -50,6 +50,35 @@ struct SidecarSource {
     latest_line: Option<String>,
 }
 
+#[cfg(target_os = "windows")]
+fn ensure_pawnio_installed(exe_dir: &std::path::Path) {
+    use std::os::windows::process::CommandExt;
+
+    let pf = std::env::var_os("ProgramFiles")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Program Files"));
+    if pf.join("PawnIO").join("uninstall.exe").exists() {
+        return;
+    }
+
+    let setup_path = exe_dir.join("PawnIO_setup.exe");
+    if !setup_path.exists() {
+        println!("[LHM] PawnIO driver not detected and PawnIO_setup.exe not found; CPU sensors may be unavailable.");
+        return;
+    }
+
+    println!("[LHM] PawnIO driver not detected; installing silently...");
+    match Command::new(&setup_path)
+        .args(["-install", "-silent"])
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .status()
+    {
+        Ok(status) if status.success() => println!("[LHM] PawnIO installed successfully."),
+        Ok(status) => println!("[LHM] PawnIO_setup.exe exited with status: {}", status),
+        Err(e) => println!("[LHM] Failed to run PawnIO_setup.exe: {}", e),
+    }
+}
+
 impl SidecarSource {
     fn spawn() -> Option<Self> {
         // Locate the sidecar binary next to our own executable
@@ -60,6 +89,9 @@ impl SidecarSource {
             println!("[LHM] Sidecar not found at: {}", sidecar_path.display());
             return None;
         }
+
+        #[cfg(target_os = "windows")]
+        ensure_pawnio_installed(&exe_dir);
 
         println!("[LHM] Launching sidecar: {}", sidecar_path.display());
 

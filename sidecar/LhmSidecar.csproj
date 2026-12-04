@@ -13,10 +13,8 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
 
-    <PublishTrimmed>true</PublishTrimmed>
-    <TrimMode>partial</TrimMode>
-    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
-    <NoWarn>IL2104</NoWarn>
+    <!-- Keep trimming off: LibreHardwareMonitorLib uses reflection & dynamic PawnIO loading -->
+    <PublishTrimmed>false</PublishTrimmed>
 
     <!-- Enable nullable reference types to fix CS8632 -->
     <Nullable>enable</Nullable>

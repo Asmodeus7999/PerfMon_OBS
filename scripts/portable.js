@@ -62,6 +62,13 @@ if (existsSync(pmSource)) {
     console.log('  ✓ PresentMon-x64.exe included');
 }
 
+// Copy PawnIO setup if it exists
+const pawnIoSource = join(releaseDir, 'PawnIO_setup.exe');
+if (existsSync(pawnIoSource)) {
+    copyFileSync(pawnIoSource, join(stageDir, 'PawnIO_setup.exe'));
+    console.log('  ✓ PawnIO_setup.exe included');
+}
+
 const readmePath = join(rootDir, 'README.md');
 if (existsSync(readmePath)) {
     copyFileSync(readmePath, join(stageDir, 'README.md'));

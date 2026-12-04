@@ -40,7 +40,7 @@ Zero Python runtimes. Zero external network dependencies. No RTSS. No standalone
 ## Requirements
 
 1. **Windows 10 / 11 (64-bit)**
-2. **Run as Administrator** — required for LibreHardwareMonitor hardware sensor access and Intel PresentMon ETW tracing.
+2. **Run as Administrator** — required for LibreHardwareMonitor hardware sensor access (via the bundled **PawnIO** driver, installed automatically by the installer or on first run) and Intel PresentMon ETW tracing.
 
 That's it. No RTSS. No standalone LibreHardwareMonitor. Everything is bundled.
 

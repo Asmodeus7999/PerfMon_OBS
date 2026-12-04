@@ -44,12 +44,14 @@
     ],
     "resources": {
       "target/release/lhm-sidecar.exe": ".",
-      "target/release/PresentMon-x64.exe": "."
+      "target/release/PresentMon-x64.exe": ".",
+      "target/release/PawnIO_setup.exe": "."
     },
     "windows": {
       "nsis": {
         "installMode": "perMachine",
-        "installerIcon": "icons/icon.ico"
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "./windows/hooks.nsh"
       }
     }
   }

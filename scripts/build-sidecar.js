@@ -29,14 +29,14 @@ console.log('      This may take a minute on first build...\n');
 
 try {
     execSync(
-        `"C:\\Program Files\\dotnet\\dotnet.exe" publish "${csproj}" -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=true`,
+        `"C:\\Program Files\\dotnet\\dotnet.exe" publish "${csproj}" -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false`,
         { cwd: sidecarDir, stdio: 'inherit', shell: true }
     );
 } catch (err) {
     // Try without full path (if dotnet is on PATH)
     try {
         execSync(
-            `dotnet publish "${csproj}" -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=true`,
+            `dotnet publish "${csproj}" -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:PublishTrimmed=false`,
             { cwd: sidecarDir, stdio: 'inherit', shell: true }
         );
     } catch (err2) {
@@ -96,6 +96,14 @@ for (const dir of targets) {
         const destPm = join(dir, 'PresentMon-x64.exe');
         copyFileSync(presentMonSrc, destPm);
         console.log('  → ' + destPm);
+    }
+
+    // Copy PawnIO setup (needed by LibreHardwareMonitorLib 0.9.5+ for CPU sensors)
+    const pawnIoSrc = join(sidecarDir, 'bin', 'PawnIO_setup.exe');
+    if (existsSync(pawnIoSrc)) {
+        const destPawn = join(dir, 'PawnIO_setup.exe');
+        copyFileSync(pawnIoSrc, destPawn);
+        console.log('  → ' + destPawn);
     }
 }
 
