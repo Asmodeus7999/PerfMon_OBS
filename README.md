@@ -19,7 +19,7 @@ Zero Python runtimes. Zero external network dependencies. No RTSS. No standalone
   - **Hardware Sensors:** CPU temp/load, GPU temp/load/VRAM, RAM usage, Power draw via an embedded **LibreHardwareMonitor** sidecar.
   - **Framerate Tracking:** FPS and frametime via **Intel PresentMon** using Windows ETW — completely passive, no process injection. Safe with all anti-cheats (Vanguard, EAC, BattlEye).
   - **Automatic Game Detection:** Tracks every presenting process and locks onto the one in the foreground (FPS only breaks ties), switching after about a second if you change games. A small built-in list ignores shell and launcher processes.
-- **OBS Compatible:** Uses `--use-angle=swiftshader` renderer to prevent OBS Game Capture black-screen issues.
+- **OBS Compatible:** Uses `--use-angle=d3d11` (with Vulkan disabled) to prevent OBS capture black-screen and VRAM-leak issues.
 - **Dynamic Hardware Detection:** Auto-detects CPU model, GPU brand, and VRAM at startup.
 - **Vendor-Themed Aesthetics:** Color-codes metrics by hardware vendor:
   - **Intel:** Radiant Blue
@@ -112,7 +112,7 @@ src-tauri/target/release/perfmon-obs.exe
 
 ```
 perfmon-obs.exe  (Tauri v2 + Rust)
-├── lhm-sidecar.exe   (.NET 9, LibreHardwareMonitorLib — hardware sensors)
+├── lhm-sidecar.exe   (.NET 10, LibreHardwareMonitorLib — hardware sensors)
 └── PresentMon-x64.exe  (Intel PresentMon — FPS via ETW)
 ```
 

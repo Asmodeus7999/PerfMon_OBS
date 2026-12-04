@@ -72,13 +72,6 @@ internal partial class SensorNodeContext : JsonSerializerContext
 
 public static class Program
 {
-    private static readonly JsonSerializerOptions JsonOpts = new()
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
-        WriteIndented = false,
-        TypeInfoResolver = SensorNodeContext.Default
-    };
-
     public static void Main(string[] args)
     {
         // Signal to the parent process that we've started
